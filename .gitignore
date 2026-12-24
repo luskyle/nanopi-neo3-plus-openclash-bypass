@@ -1,0 +1,13 @@
+*.img
+*.img.gz
+*.tgz
+*.zip
+*.apk
+*.log
+*.db
+*.swp
+*~
+__pycache__/
+.DS_Store
+secrets/
+
