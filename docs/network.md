@@ -146,6 +146,22 @@ mtu_fix='1'
 
 如果主路由支持自定义 DHCP 网关和 DNS，可以让主路由 DHCP 常开并下发 `.250`。注意：这仍然依赖 NanoPi 在线；NanoPi 离线时客户端默认网关不可达，依然不能上网，只是 WiFi 关联不会丢。
 
+### 5.1 主路由是蜂窝 CPE 时
+
+“主路由”也可以是蜂窝 CPE。只要它仍处于普通路由/NAT 模式，蜂窝网络作为 WAN，LAN 口和 WiFi 作为下游接入，同样可以由 NanoPi 做唯一 DHCP。
+
+这里不需要 CPE 自己先取得 NanoPi 的租约，再“把地址分给下面”：
+
+- NanoPi 接到 CPE 的 LAN 侧后，下游客户端和 NanoPi 位于同一个二层广播域；
+- 每台客户端各自把 DHCPDISCOVER 广播到 NanoPi，NanoPi 直接发租约；
+- 客户端使用 option 3/6 下发的 NanoPi 地址，NanoPi 再把转发流量交给 CPE LAN 地址做 NAT；
+- CPE 的 DHCP 必须关闭，避免两个服务器抢答；
+- NanoPi 的 `ignore` 规则只用于保护 CPE 自己的精确 MAC，避免 CPE 接受旁路由租约而改变管理地址。
+
+实测中曾发现“规则名称指向的 CPE MAC”和 CPE 管理接口报告的当前/出厂 MAC 并不是同一个网络身份。应在 CPE 管理页、ARP 和实际 DHCP 日志之间交叉确认，只忽略确认过的完整 MAC，不要按规则名猜测，也不要忽略整个厂商 OUI。
+
+完整证据、桥模式取舍和单网口条件下的分阶段调试方法见 [cpe-lan-dhcp.md](cpe-lan-dhcp.md)。
+
 ## 6. 全自动与稳定性的取舍
 
 ### 方案 A：NanoPi 唯一 DHCP（全自动）

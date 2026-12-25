@@ -1,6 +1,6 @@
 # NanoPi NEO3 Plus + FriendlyWrt + OpenClash 旁路由实践
 
-这是一个真实部署与故障排查记录：在 **FriendlyElec NanoPi NEO3 Plus（1GB，RK3528A）** 上运行 FriendlyWrt 25.12，安装 OpenClash/Mihomo，把单网口设备配置为主路由旁的透明代理网关，并记录 SD 卡刷写、DNS、IPv6、策略组、Windows/Linux 客户端、Android Play 商店调试，以及最关键的**断网恢复方法**。
+这是一个真实部署与故障排查记录：在 **FriendlyElec NanoPi NEO3 Plus（1GB，RK3528A）** 上运行 FriendlyWrt 25.12，安装 OpenClash/Mihomo，把单网口设备配置为主路由旁的透明代理网关，并记录 SD 卡刷写、DNS、IPv6、策略组、Windows/Linux 客户端、Android Play 商店调试，以及最关键的**断网恢复方法**。项目也记录了主路由为蜂窝 CPE 时，如何让 CPE 下的设备直接取得 NanoPi 分配的地址。
 
 > 免责声明：本文是个人实践记录，不构成对任何第三方固件、订阅、节点或 APK 的安全担保。刷机、改网段和写块设备都有风险，请先备份并确认目标设备。仓库不包含任何订阅地址、节点密码、账号令牌、WiFi 密码或设备私钥。
 
@@ -115,6 +115,8 @@ reboot
 网关/DNS：9.250
 ```
 
+主路由可以是普通无线路由器，也可以是“蜂窝 WAN + 普通路由/NAT”的 CPE。实测 CPE 不需要先从 NanoPi 领取一个地址再向下分发：只要 CPE 自身 DHCP 关闭、NanoPi 接入 CPE 的 LAN 侧，下游设备会和 NanoPi 处在同一个二层广播域，直接向 NanoPi 请求租约。CPE 则继续把 NanoPi 转交的流量 NAT 到蜂窝 WAN。完整案例、MAC 身份误判和分阶段调试方法见 [docs/cpe-lan-dhcp.md](docs/cpe-lan-dhcp.md)。
+
 这是“所有设备全自动走旁路由并由 OpenClash 规则分流”的方案。它有一个明确的单点故障：**NanoPi 是唯一 DHCP**。因此必须掌握上面的应急恢复流程，并建议先打开主路由 DHCP 再维护 NanoPi。
 
 如果更看重无人值守的稳定性，可改为主路由 DHCP 常开，只给明确需要代理的设备手动设置网关/DNS 为 NanoPi。两种方案的取舍见 [docs/network.md](docs/network.md)。
@@ -205,6 +207,7 @@ lazy: false
 | Play 商店一直“等待中” | 多个问题叠加：Fake-IP 下不能 ping 域名、旧 DNS DoH 超时、流媒体看门狗、IPv6、地区限制、Cronet 重定向后 0 字节超时 | ADB 实机检查；修复 DNS/规则/QUIC；区分真正下载流量；地区不可用需换区/换账号条件 |
 | 2.4GHz 外网卡、5GHz 正常 | 2.4GHz 干扰/重传/低速率，加密代理对丢包更敏感 | 手机只连独立 5GHz SSID；2.4GHz 用 1/6/11、20MHz、WPA2-AES |
 | 所有设备突然得不到 IP | 主路由 LAN 从 `8.1` 自动变 `9.1`，且主路由 DHCP 已关闭，NanoPi 仍是旧网段 | 先电脑有线静态访问 `9.1` 打开主路由 DHCP；再迁移 NanoPi 到 `9.x` |
+| CPE 下游设备不能自动取得旁路由地址，日志反复出现 `ignored` | 用规则名称猜了 CPE MAC；实际 LAN/当前 MAC 是另一个身份，且需确认 NanoPi 与客户端处于 CPE LAN 同一广播域 | CPE 保持普通 NAT，关闭自身 DHCP；保留原精确规则并补充 CPE 实际 MAC 的 `ignore`；把 NanoPi 接到 CPE LAN 侧，让 NanoPi 成为唯一 DHCP |
 | 电脑同时 WiFi+有线时不能上网 | 双默认路由，或本机 Clash 遗留代理 | 应急静态有线必须 `never-default`；退出本机 Clash 并重启 |
 
 详细排障过程见 [docs/troubleshooting.md](docs/troubleshooting.md)，Android/ADB 调试见 [docs/play-store-adb.md](docs/play-store-adb.md)。
@@ -238,6 +241,7 @@ bash scripts/verify-bypass.sh [NanoPi地址]
 ## 快速验收清单
 
 - [ ] 主路由实际 LAN 地址已确认，不是想当然的旧地址。
+- [ ] 主路由为 CPE 时，已确认其实测当前/出厂 MAC；忽略规则只精确匹配确认过的 CPE 自身 MAC。
 - [ ] 主路由 DHCP 与 NanoPi DHCP 没有同时长期开启。
 - [ ] NanoPi 地址、网关、DNS、DHCP option 3/6 都指向同一新网段。
 - [ ] `http://NanoPi地址/` 可打开 LuCI。
@@ -254,6 +258,7 @@ bash scripts/verify-bypass.sh [NanoPi地址]
 - [docs/recovery.md](docs/recovery.md)：**重点：故障恢复手册**
 - [docs/hardware-and-flashing.md](docs/hardware-and-flashing.md)：硬件、固件、SD 卡与刷写
 - [docs/network.md](docs/network.md)：旁路由架构、子网迁移、IPv6、DHCP 取舍
+- [docs/cpe-lan-dhcp.md](docs/cpe-lan-dhcp.md)：CPE 下游 DHCP、精确 MAC 保护、二层链路与分阶段调试
 - [docs/openclash.md](docs/openclash.md)：OpenClash 安装、DNS、URLTest、规则组
 - [docs/troubleshooting.md](docs/troubleshooting.md)：问题现象、根因和修复
 - [docs/play-store-adb.md](docs/play-store-adb.md)：ADB 无线调试与 Play 商店定位

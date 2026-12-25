@@ -273,7 +273,41 @@ NanoPi侧：eth0 地址、default route、dnsmasq UDP/67、防火墙 input_lan
 客户端侧：租约网关/DNS 是否 .250
 ```
 
-## 13. 常用诊断命令
+## 13. CPE 下游设备拿不到 NanoPi 的 DHCP 地址
+
+现象：
+
+- NanoPi 的 dnsmasq 在运行，UDP/67 正常，地址池和 option 3/6 已配置；
+- 日志反复出现同一 MAC 的 `DHCPDISCOVER ... ignored`；
+- CPE 下的客户端没有自动获得 NanoPi 地址池中的地址；
+- CPE 自己的地址、下游客户端地址和手工静态地址很容易混在一起。
+
+容易走错的方向：
+
+- 看到规则名 `cpe-self-ignore`，就认定被忽略的 MAC 一定是 CPE 当前 LAN MAC，直接删除规则；
+- 认为 CPE 必须先取得一个 DHCP 地址，才能给下面分发；
+- 直接把蜂窝桥模式或有线桥模式当成“按端口过滤 DHCP”的开关。
+
+实际根因由两部分组成：
+
+1. **二层位置和 DHCP 角色没有理顺。** 该 CPE 当时是“蜂窝 WAN + 普通路由/NAT”，自身 DHCP 已关闭。要让下游客户端从 NanoPi 拿地址，NanoPi 必须和它们处于 CPE LAN/WiFi 的同一个广播域，由 NanoPi 直接应答每台设备；CPE 不需要先领租约。
+2. **MAC 身份判断错误。** CPE 管理接口的 `factorymac/currentmac` 和 LAN 地址 ARP 都报告 `42:59:5E:C4:AC:C0`，原规则却只忽略 `10:E8:40:E2:AC:C4`。后者使用 CPE 的厂商 OUI，是另一个内部网络身份；而前者还曾从 NanoPi 收到过 `.157` 的 Offer。原规则可能仍在保护硬件身份，不能凭名称删除。
+
+处理：
+
+1. 先看 CPE 管理状态，确认当前 WAN、是否 NAT、桥模式是否关闭以及 CPE DHCP 开关；只读检查，不先切模式。
+2. 用 CPE 当前/出厂 MAC、ARP、NanoPi 邻居和 dnsmasq 日志交叉确认 CPE 自身身份。
+3. 保留原精确 `ignore`，另加 CPE 实际当前 MAC 的精确 `ignore`。不要忽略整个 OUI，因为下游设备可能来自同一厂商。
+4. NanoPi 保持选项：地址池、option 3/6 为 NanoPi、CPE DHCP 关闭。
+5. 备份 `/etc/config/dhcp`，提交 UCI 后重启 dnsmasq，检查生成配置、语法和 UDP/67。
+6. 把 NanoPi 接到 CPE LAN 侧，让下游设备改为自动获取。静态 `.22/.99` 之类地址不会发出 DHCPDISCOVER，必须先忘记网络或改回 DHCP。
+7. 先确认客户端获得 `.100–.249` 的地址及正确网关/DNS；外网是否通再单独查 NanoPi 到 CPE `.1`、DNS 和 OpenClash。
+
+该 CPE 的桥模式页面还明确提示：蜂窝桥模式同一时间只支持一个接入设备上网、WLAN 仅供管理；有线桥模式仅支持有线网络并要求上游管理地址不与 `.1` 冲突；切换会断网重连并禁用部分路由功能。正常 NAT 模式已经能配合旁路由，不应先切桥模式。
+
+完整复盘、实际 UCI 和单网口分阶段调试方法见 [cpe-lan-dhcp.md](cpe-lan-dhcp.md)。
+
+## 14. 常用诊断命令
 
 ```bash
 # 客户端
@@ -294,6 +328,8 @@ uci show dhcp.lan
 free -h
 df -h
 logread | tail -n 100
+logread | grep -Ei 'dnsmasq-dhcp|DHCP(DISCOVER|OFFER|REQUEST|ACK|NAK)' | tail -n 120
+cat /tmp/dhcp.leases
 tail -n 100 /tmp/openclash.log
 netstat -lnup | grep ':67 '
 nft list ruleset | head
