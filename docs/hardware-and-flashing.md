@@ -2,13 +2,26 @@
 
 ## 1. 硬件
 
-- 型号：FriendlyElec NanoPi NEO3 Plus
-- RAM：1GB 版本
-- SoC：Rockchip RK3528A，4×ARM Cortex-A53
-- 有线：单原生千兆以太网
-- 无线：无板载 WiFi
-- 启动/存储：microSD；主板还支持可选 eMMC
-- 供电：DC 5V/2A，USB-C 或排针
+设备：**FriendlyElec NanoPi NEO3 Plus**，本项目使用的是 1GB 内存版本。
+
+下表中“官方规格”来自 FriendlyELEC Wiki（2026-12-25 核对），“本机实测”来自当前设备；两者不混写。
+
+| 项目 | 官方规格或本机实测 |
+|---|---|
+| SoC | Rockchip **RK3528A**；本机 device tree 同时报告 `rockchip,rk3528a` 和 `friendlyelec,nanopi-neo3-plus` |
+| CPU | 四核 ARM Cortex-A53；本机 `/proc/cpuinfo` 报告 4 个 processor |
+| GPU / VPU | ARM Mali-450 GPU；官方规格列出 4K H.264/H.265 60fps 解码 |
+| 内存 | 官方页面标注 LPDDR4，未在该页列出容量档位；本机 `MemTotal=987636 kB`，对应 1GB 标称级别 |
+| 有线网络 | 1 个原生 Gigabit Ethernet；本机只有 `eth0` 物理网卡，协商 `1000Mb/s`、全双工 |
+| 无线 | 无板载 WiFi；本机 `/sys/class/net` 和无线设备目录均无 WLAN 接口 |
+| 启动/系统存储 | 支持 microSD，亦可安装可选 eMMC 模块；本项目当前系统根为 overlay，`df` 报告约 1.5GB 可用根空间 |
+| USB | 1 个 USB 3.0 Host Type-A；1 个 USB 2.0 Host Type-C，与 Type-C 供电输入共用端口 |
+| 扩展 | 26-pin FPC GPIO、3.3V Debug UART（1500000bps）、2-pin 低功耗 RTC 电池座、4-pin 扬声器座、2-pin 5V 风扇座 |
+| 按键与指示灯 | GPIO、MASK（eMMC 升级）按键；SYS、LED1 两个 GPIO 控制 LED |
+| 供电 | 板级规格 DC 5V/2A，通过 USB-C 或 2.54mm 排针；官方入门指南建议 5V/3A 以上适配器，外设功耗另计 |
+| 尺寸 | PCB 48 × 48 × 1.2mm |
+
+官方资料：[NanoPi NEO3 Plus Wiki](https://wiki.friendlyelec.com/wiki/index.php/NanoPi_NEO3_Plus)。官方 Wiki 是硬件规格来源；具体内存容量、系统版本和链路速率以本机查询为准。`/proc/cpuinfo` 的芯片序列号属于设备个体信息，不写进仓库。
 
 OpenClash 在单网口无无线设备上运行时，建议 LAN 直接使用 `eth0`，不要保留一个只包含 `eth0` 的 `br-lan` 桥。早期保留网桥没有立即报错，但 OpenClash 配置页明确提示无 WLAN 设备应关闭 LAN bridge。
 

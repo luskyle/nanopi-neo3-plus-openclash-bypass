@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 
-NANOPI_IP="${1:-192.168.9.250}"
+NANOPI_IP="${1:-192.168.8.250}"
 failures=0
 
 pass() {

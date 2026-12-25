@@ -2,7 +2,7 @@
 set -euo pipefail
 
 IFACE="${1:-eno1}"
-ROUTER_IP="${2:-${ROUTER_IP:-192.168.9.1}}"
+ROUTER_IP="${2:-${ROUTER_IP:-192.168.8.1}}"
 HOST_IP="${HOST_IP:-$(printf '%s' "$ROUTER_IP" | awk -F. '{print $1"."$2"."$3".222"}')}"
 PREFIX="${PREFIX:-24}"
 PROFILE="${PROFILE:-router-emergency}"

@@ -2,6 +2,8 @@
 
 这是一个真实部署与故障排查记录：在 **FriendlyElec NanoPi NEO3 Plus（1GB，RK3528A）** 上运行 FriendlyWrt 25.12，安装 OpenClash/Mihomo，把单网口设备配置为主路由旁的透明代理网关，并记录 SD 卡刷写、DNS、IPv6、策略组、Windows/Linux 客户端、Android Play 商店调试，以及最关键的**断网恢复方法**。项目也记录了主路由为蜂窝 CPE 时，如何让 CPE 下的设备直接取得 NanoPi 分配的地址。
 
+> 先读精简版：[LESSONS.md](LESSONS.md)。它只保留已验证的结论、证据边界、最短排查流程和可执行脚本；其他文档作为部署与恢复参考。
+
 > 免责声明：本文是个人实践记录，不构成对任何第三方固件、订阅、节点或 APK 的安全担保。刷机、改网段和写块设备都有风险，请先备份并确认目标设备。仓库不包含任何订阅地址、节点密码、账号令牌、WiFi 密码或设备私钥。
 
 ## 先看这里：紧急恢复
@@ -17,19 +19,19 @@
 3. 在电脑上运行：
 
    ```bash
-   bash scripts/emergency-router-access.sh eno1 192.168.9.1
+   bash scripts/emergency-router-access.sh eno1 192.168.8.1
    ```
 
-   脚本只给有线网卡添加临时静态地址 `192.168.9.222/24`，并设置 `never-default`，不会抢走 WiFi 的默认路由。
-4. 浏览器打开 `http://192.168.9.1`。
-5. 登录主路由，把 **DHCP 服务器重新打开并保存**。此时全网恢复普通上网，设备会获得 `192.168.9.x`，网关/DNS 为主路由 `192.168.9.1`，暂时绕过 OpenClash。
-6. 修好 NanoPi 并确认 `192.168.9.250` 可访问后，再关闭主路由 DHCP，让 NanoPi 重新作为唯一 DHCP。
+   脚本只给有线网卡添加临时静态地址 `192.168.8.222/24`，并设置 `never-default`，不会抢走 WiFi 的默认路由。
+4. 浏览器打开 `http://192.168.8.1`。
+5. 登录主路由，把 **DHCP 服务器重新打开并保存**。此时全网恢复普通上网，设备会获得 `192.168.8.x`，网关/DNS 为主路由 `192.168.8.1`，暂时绕过 OpenClash。
+6. 修好 NanoPi 并确认 `192.168.8.250` 可访问后，再关闭主路由 DHCP，让 NanoPi 重新作为唯一 DHCP。
 
-应急脚本默认假设主路由在 `192.168.9.1`。如果实际地址不同，把第二个参数换成真实网关，例如 `192.168.8.1`。
+应急脚本当前默认主路由在 `192.168.8.1`。如果实际地址不同，把第二个参数换成刚确认的真实网关，例如曾经出现过的 `192.168.9.1`。
 
 ### 情况 B：主路由进不去，旧地址 `192.168.8.1` 无响应
 
-不要假设主路由坏了，也不要只尝试旧地址。本项目实际遇到过主路由从 `192.168.8.1` 自动变成 `192.168.9.1`：
+不要假设主路由坏了，也不要只尝试旧地址。本项目曾实际遇到过主路由从 `192.168.8.1` 变成 `192.168.9.1`：
 
 - 主路由 WiFi 名称和 MAC 没变，WiFi 仍在广播；
 - 但 LAN 网段从 `192.168.8.0/24` 变成了 `192.168.9.0/24`；
@@ -41,7 +43,7 @@
 2. 尝试新网段地址：
 
    ```bash
-   bash scripts/emergency-router-access.sh eno1 192.168.9.1
+   bash scripts/emergency-router-access.sh eno1 192.168.8.1
    ```
 
 3. 如果仍无响应，查看电脑邻居表：
@@ -53,12 +55,12 @@
    如果看到某个同网段地址对应主路由 MAC，可把脚本参数换成该地址。
 4. 主路由恢复访问后，先打开主路由 DHCP，让全家先恢复上网。
 
-可能原因是主路由的 WAN/LAN 网段冲突保护、固件自恢复或异常重启。若 WAN 上游也使用 `192.168.8.0/24`，主路由会自动改用相邻网段以避免冲突。不要强行改回旧网段，让 NanoPi 跟随实际网关更稳妥。
+具体触发机制没有经过日志确认。WAN/LAN 网段冲突保护可能让路由器主动换网段，但旧地址失效本身不能证明就是这个原因。后来设备重置/重配后当前已恢复为 `192.168.8.0/24`。因此不要假设地址永久固定：先按实际可达地址恢复管理，再同步 NanoPi。
 
 ### 情况 C：只是 OpenClash/代理坏了，NanoPi 还能 SSH
 
 ```sh
-ssh root@192.168.9.250
+ssh root@192.168.8.250
 /etc/init.d/openclash stop
 ```
 
@@ -99,23 +101,23 @@ reboot
                     ISP / 上行
                          │
                  ┌───────┴────────┐
-                 │ 主路由 9.1     │  WiFi + LAN 交换 + 上网出口
+                 │ 主路由 8.1     │  WiFi + LAN 交换 + 上网出口
                  │ DHCP 正常关闭  │
                  └───────┬────────┘
                          │ LAN
                  ┌───────┴────────┐
-                 │ NanoPi 9.250  │  eth0 单网口，FriendlyWrt
-                 │ DHCP 唯一服务  │  下发网关/DNS = 9.250
+                 │ NanoPi 8.250  │  eth0 单网口，FriendlyWrt
+                 │ DHCP 唯一服务  │  下发网关/DNS = 8.250
                  │ OpenClash     │  Redir/TProxy + Fake-IP
                  └───────┬────────┘
                          │ 唯一上游网关/DNS
-               主路由 9.1  ──► ISP
+               主路由 8.1  ──► ISP
 
-客户端：9.100～9.249
-网关/DNS：9.250
+客户端：8.100～8.249
+网关/DNS：8.250
 ```
 
-主路由可以是普通无线路由器，也可以是“蜂窝 WAN + 普通路由/NAT”的 CPE。实测 CPE 不需要先从 NanoPi 领取一个地址再向下分发：只要 CPE 自身 DHCP 关闭、NanoPi 接入 CPE 的 LAN 侧，下游设备会和 NanoPi 处在同一个二层广播域，直接向 NanoPi 请求租约。CPE 则继续把 NanoPi 转交的流量 NAT 到蜂窝 WAN。完整案例、MAC 身份误判和分阶段调试方法见 [docs/cpe-lan-dhcp.md](docs/cpe-lan-dhcp.md)。
+主路由也可以是“蜂窝 WAN + 普通路由/NAT”的 CPE。关键不是让 CPE 先领取一个地址再向下分发，而是让下游客户端与 NanoPi 处在 CPE LAN 的同一个二层广播域，并在 CPE DHCP 关闭时由 NanoPi 直接应答每台客户端。最终复查时，NanoPi 日志已记录多台客户端的 Discover/Offer/Request/Ack，租约文件有 4 台客户端的动态租约，上游 `.1` 也可达。精确 `ignore` 是对 CPE 自身的保护，不是客户端获得地址的原因。精简结论和脚本见 [LESSONS.md](LESSONS.md)。
 
 这是“所有设备全自动走旁路由并由 OpenClash 规则分流”的方案。它有一个明确的单点故障：**NanoPi 是唯一 DHCP**。因此必须掌握上面的应急恢复流程，并建议先打开主路由 DHCP 再维护 NanoPi。
 
@@ -133,16 +135,22 @@ reboot
 
 刷机过程、读卡器问题和 128GB SDXC 识别经验见 [docs/hardware-and-flashing.md](docs/hardware-and-flashing.md)。
 
+### 5G CPE
+
+- 本项目配套 CPE 的管理接口报告型号 **H153-381 / 5G CPE 5s**，硬件版本 `WL1H153M Ver.B`，软件 `4.0.0.5(H6623SP2C233)`，WebUI `4.0.0.5(W2SP11C233)`。
+- 蜂窝工作模式字段为 `NR-5GC`；管理接口报告两个启用 radio：2.4GHz 支持到 `ax`，5GHz 支持到 `ac/ax`。更底层的 SoC、内存、射频芯片、频段和理论速率未由接口提供，不做猜测。
+- 完整实测字段、来源边界与桥模式注意项见 [docs/cpe-h153-381.md](docs/cpe-h153-381.md)。
+
 ## 已部署的软件与关键配置
 
 ### FriendlyWrt 25.12.5
 
 - 单网口 `eth0` 直接作为 LAN，不创建 `br-lan` 网桥。OpenClash 文档也建议无 WLAN 的单网口旁路由关闭 LAN 桥接。
-- 静态地址示例：`192.168.9.250/24`
-- 上游网关与 DNS：`192.168.9.1`
-- DHCPv4：`192.168.9.100～249`
-- DHCP option 3（网关）：`192.168.9.250`
-- DHCP option 6（DNS）：`192.168.9.250`
+- 静态地址示例：`192.168.8.250/24`
+- 上游网关与 DNS：`192.168.8.1`
+- DHCPv4：`192.168.8.100～249`
+- DHCP option 3（网关）：`192.168.8.250`
+- DHCP option 6（DNS）：`192.168.8.250`
 - DHCPv6、RA、NDP、LAN IPv6 全部关闭。
 - 防火墙 LAN：IPv4 Masquerading + MSS clamping。
 - 首次启动会初始化脚本并重启若干服务，等待约 30～60 秒再让客户端重连。
@@ -150,8 +158,8 @@ reboot
 网络迁移脚本：
 
 ```sh
-scp scripts/migrate-nanopi-subnet.sh root@192.168.9.250:/tmp/
-ssh root@192.168.9.250 'sh /tmp/migrate-nanopi-subnet.sh 192.168.9.250 192.168.9.1 reboot'
+scp scripts/migrate-nanopi-subnet.sh root@192.168.8.250:/tmp/
+ssh root@192.168.8.250 'sh /tmp/migrate-nanopi-subnet.sh 192.168.8.250 192.168.8.1 reboot'
 ```
 
 脚本先备份 `/etc/config`，再改 UCI、运行 `fw4 check`，最后可选重启。详见 [docs/network.md](docs/network.md)。
@@ -206,8 +214,8 @@ lazy: false
 | 关闭本机 Clash 后“全部断网” | 已运行的 GNOME/Codex 等进程继承失效的 `127.0.0.1:7897` 代理环境 | 清 systemd 环境并重启/注销；Firefox 强制 `network.proxy.type=0` |
 | Play 商店一直“等待中” | 多个问题叠加：Fake-IP 下不能 ping 域名、旧 DNS DoH 超时、流媒体看门狗、IPv6、地区限制、Cronet 重定向后 0 字节超时 | ADB 实机检查；修复 DNS/规则/QUIC；区分真正下载流量；地区不可用需换区/换账号条件 |
 | 2.4GHz 外网卡、5GHz 正常 | 2.4GHz 干扰/重传/低速率，加密代理对丢包更敏感 | 手机只连独立 5GHz SSID；2.4GHz 用 1/6/11、20MHz、WPA2-AES |
-| 所有设备突然得不到 IP | 主路由 LAN 从 `8.1` 自动变 `9.1`，且主路由 DHCP 已关闭，NanoPi 仍是旧网段 | 先电脑有线静态访问 `9.1` 打开主路由 DHCP；再迁移 NanoPi 到 `9.x` |
-| CPE 下游设备不能自动取得旁路由地址，日志反复出现 `ignored` | 用规则名称猜了 CPE MAC；实际 LAN/当前 MAC 是另一个身份，且需确认 NanoPi 与客户端处于 CPE LAN 同一广播域 | CPE 保持普通 NAT，关闭自身 DHCP；保留原精确规则并补充 CPE 实际 MAC 的 `ignore`；把 NanoPi 接到 CPE LAN 侧，让 NanoPi 成为唯一 DHCP |
+| 所有设备突然得不到 IP（历史事件） | 主路由 LAN 从 `8.1` 变为 `9.1`，且主路由 DHCP 已关闭，NanoPi 仍是旧网段 | 先电脑有线静态访问 `9.1` 打开主路由 DHCP；再把 NanoPi 临时迁到 `9.x`。当前设备已恢复 `8.x`，以现场实际网关为准 |
+| CPE 下游设备不能自动取得旁路由地址，日志反复出现 `ignored` | 日志中的 `ignored` 可能只涉及 CPE 自身身份，规则名称不能当作 MAC 证据；还要确认客户端不是静态地址且与 NanoPi 同二层 | 用当前/出厂 MAC、ARP、实际日志交叉核对；只对确认过的 CPE 完整 MAC 做精确 `ignore`；保持 CPE DHCP 关闭，把 NanoPi 接到 CPE LAN 侧 |
 | 电脑同时 WiFi+有线时不能上网 | 双默认路由，或本机 Clash 遗留代理 | 应急静态有线必须 `never-default`；退出本机 Clash 并重启 |
 
 详细排障过程见 [docs/troubleshooting.md](docs/troubleshooting.md)，Android/ADB 调试见 [docs/play-store-adb.md](docs/play-store-adb.md)。
@@ -238,6 +246,24 @@ sh scripts/migrate-nanopi-subnet.sh <新地址> <网关> [reboot]
 bash scripts/verify-bypass.sh [NanoPi地址]
 ```
 
+### `scripts/openwrt-dhcp-guard.sh`
+
+在 NanoPi 上以 root 运行，用来列出、增加或删除精确的 DHCP `ignore` 主机规则。`add` 会先备份 `/etc/config/dhcp`，提交后重启 dnsmasq，并检查生成配置和语法；它不修改地址池或 option 3/6。
+
+```sh
+sh scripts/openwrt-dhcp-guard.sh list
+sh scripts/openwrt-dhcp-guard.sh add <已确认的CPE完整MAC> cpe-lan-mac-ignore
+sh scripts/openwrt-dhcp-guard.sh remove <不再需要忽略的MAC>
+```
+
+### `scripts/openwrt-dhcp-doctor.sh`
+
+在 NanoPi 上只读收集 DHCP 证据：接口与路由、UCI、生成配置、UDP/67、租约、邻居和最近的 Discover/Offer/Request/Ack 日志。
+
+```sh
+sh scripts/openwrt-dhcp-doctor.sh > /tmp/dhcp-report.txt
+```
+
 ## 快速验收清单
 
 - [ ] 主路由实际 LAN 地址已确认，不是想当然的旧地址。
@@ -258,7 +284,8 @@ bash scripts/verify-bypass.sh [NanoPi地址]
 - [docs/recovery.md](docs/recovery.md)：**重点：故障恢复手册**
 - [docs/hardware-and-flashing.md](docs/hardware-and-flashing.md)：硬件、固件、SD 卡与刷写
 - [docs/network.md](docs/network.md)：旁路由架构、子网迁移、IPv6、DHCP 取舍
-- [docs/cpe-lan-dhcp.md](docs/cpe-lan-dhcp.md)：CPE 下游 DHCP、精确 MAC 保护、二层链路与分阶段调试
+- [LESSONS.md](LESSONS.md)：**精简经验总结、证据边界、最短排查流程**
+- [docs/cpe-h153-381.md](docs/cpe-h153-381.md)：配套 5G CPE 5s（H153-381）实测档案与未确认项
 - [docs/openclash.md](docs/openclash.md)：OpenClash 安装、DNS、URLTest、规则组
 - [docs/troubleshooting.md](docs/troubleshooting.md)：问题现象、根因和修复
 - [docs/play-store-adb.md](docs/play-store-adb.md)：ADB 无线调试与 Play 商店定位

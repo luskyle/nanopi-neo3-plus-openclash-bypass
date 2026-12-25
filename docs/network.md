@@ -5,12 +5,12 @@
 主路由继续负责宽带接入、WiFi 和 LAN 交换；NanoPi 只有一个网口，既作为客户端的默认网关/DNS，又通过同一个网口把需要直连的流量送回主路由。
 
 ```text
-客户端 ──► NanoPi(9.250) ──规则命中原代理──► 代理节点
+客户端 ──► NanoPi(8.250) ──规则命中原代理──► 代理节点
                   │
-                  └─DIRECT/未命中代理规则──► 主路由(9.1) ──► 公网
+                  └─DIRECT/未命中代理规则──► 主路由(8.1) ──► 公网
 ```
 
-NanoPi 的 LAN 防火墙必须开启 IPv4 Masquerading。否则客户端把 NanoPi 当网关发出的包，其源地址仍是客户端地址；主路由可能直接把回包发给客户端，造成非对称路由、断流或无法建立连接。
+本项目在 NanoPi 的 LAN zone 开启 IPv4 Masquerading。客户端把 NanoPi 当网关后，转发到上游的包会被改写为 NanoPi 的源地址，回程稳定回到 NanoPi，再经 conntrack 还原给客户端。关闭 masquerading 并不必然不通，但同一网段三层转发可能出现非对称路径，结果更依赖上游设备的 ARP、重定向和防火墙行为；本项目选择不依赖这些条件。
 
 本项目同时在 LAN zone 开启：
 
@@ -21,17 +21,17 @@ MSS clamping = 1
 
 ## 2. 最终参数
 
-经历主路由 LAN 网段变化后，使用 `192.168.9.0/24`：
+经历主路由 LAN 网段变化后，使用 `192.168.8.0/24`：
 
 | 项目 | 值 |
 |---|---|
-| 主路由 LAN | `192.168.9.1/24` |
-| NanoPi LAN | `192.168.9.250/24` |
-| NanoPi 上游网关 | `192.168.9.1` |
-| NanoPi 上游 DNS | `192.168.9.1` |
-| DHCP 地址池 | `192.168.9.100～192.168.9.249` |
-| DHCP option 3 | `192.168.9.250` |
-| DHCP option 6 | `192.168.9.250` |
+| 主路由 LAN | `192.168.8.1/24` |
+| NanoPi LAN | `192.168.8.250/24` |
+| NanoPi 上游网关 | `192.168.8.1` |
+| NanoPi 上游 DNS | `192.168.8.1` |
+| DHCP 地址池 | `192.168.8.100～192.168.8.249` |
+| DHCP option 3 | `192.168.8.250` |
+| DHCP option 6 | `192.168.8.250` |
 | DHCPv6/RA/NDP | disabled |
 | LAN IPv6 | off |
 
@@ -40,10 +40,10 @@ OpenWrt UCI 目标状态：
 ```sh
 network.lan.device='eth0'
 network.lan.proto='static'
-network.lan.ipaddr='192.168.9.250'
+network.lan.ipaddr='192.168.8.250'
 network.lan.netmask='255.255.255.0'
-network.lan.gateway='192.168.9.1'
-network.lan.dns='192.168.9.1'
+network.lan.gateway='192.168.8.1'
+network.lan.dns='192.168.8.1'
 network.lan.ipv6='0'
 network.lan.delegate='0'
 
@@ -55,10 +55,10 @@ dhcp.lan.dhcpv4='server'
 dhcp.lan.dhcpv6='disabled'
 dhcp.lan.ra='disabled'
 dhcp.lan.ndp='disabled'
-dhcp.lan.dhcp_option='3,192.168.9.250' '6,192.168.9.250'
+dhcp.lan.dhcp_option='3,192.168.8.250' '6,192.168.8.250'
 ```
 
-注意：OpenWrt 的 DHCP option 3/6 必须显式指向 `.250`。仅设置 LAN 自己的上游网关为 `.1` 不一定保证 dnsmasq 下发的默认网关符合旁路由预期，显式 `dhcp_option` 最清楚。
+dnsmasq 通常会自动把客户端所在接口地址作为默认网关，但本项目把 option 3/6 显式固定为 `.250`，这样可直接检查最终下发值，不依赖固件默认行为。
 
 ## 3. UCI 修改步骤
 
@@ -67,10 +67,10 @@ dhcp.lan.dhcp_option='3,192.168.9.250' '6,192.168.9.250'
 ```sh
 uci set network.lan.device='eth0'
 uci set network.lan.proto='static'
-uci set network.lan.ipaddr='192.168.9.250'
+uci set network.lan.ipaddr='192.168.8.250'
 uci set network.lan.netmask='255.255.255.0'
-uci set network.lan.gateway='192.168.9.1'
-uci set network.lan.dns='192.168.9.1'
+uci set network.lan.gateway='192.168.8.1'
+uci set network.lan.dns='192.168.8.1'
 uci set network.lan.ipv6='0'
 uci set network.lan.delegate='0'
 uci commit network
@@ -78,8 +78,8 @@ uci commit network
 uci set dhcp.lan.dhcpv4='server'
 uci -q delete dhcp.lan.ignore
 uci -q delete dhcp.lan.dhcp_option
-uci add_list dhcp.lan.dhcp_option='3,192.168.9.250'
-uci add_list dhcp.lan.dhcp_option='6,192.168.9.250'
+uci add_list dhcp.lan.dhcp_option='3,192.168.8.250'
+uci add_list dhcp.lan.dhcp_option='6,192.168.8.250'
 uci set dhcp.lan.start='100'
 uci set dhcp.lan.limit='150'
 uci set dhcp.lan.dhcpv6='disabled'
@@ -100,9 +100,9 @@ netstat -lnup | grep ':67 '
 预期：
 
 ```text
-dhcp-range=set:lan,192.168.9.100,192.168.9.249,255.255.255.0,12h
-dhcp-option=lan,3,192.168.9.250
-dhcp-option=lan,6,192.168.9.250
+dhcp-range=set:lan,192.168.8.100,192.168.8.249,255.255.255.0,12h
+dhcp-option=lan,3,192.168.8.250
+dhcp-option=lan,6,192.168.8.250
 udp ... 0.0.0.0:67 ... dnsmasq
 ```
 
@@ -148,19 +148,9 @@ mtu_fix='1'
 
 ### 5.1 主路由是蜂窝 CPE 时
 
-“主路由”也可以是蜂窝 CPE。只要它仍处于普通路由/NAT 模式，蜂窝网络作为 WAN，LAN 口和 WiFi 作为下游接入，同样可以由 NanoPi 做唯一 DHCP。
+“主路由”也可以是蜂窝 CPE。本次 CPE 检查时为普通路由/NAT 模式、蜂窝 WAN 已连接、自身 DHCP 关闭。把 NanoPi 接到 CPE LAN 侧后，下游客户端与 NanoPi 位于同一二层广播域，由 NanoPi 直接应答每台客户端的 DHCP 请求；不需要让 CPE 先领取一个租约再“向下分发”。
 
-这里不需要 CPE 自己先取得 NanoPi 的租约，再“把地址分给下面”：
-
-- NanoPi 接到 CPE 的 LAN 侧后，下游客户端和 NanoPi 位于同一个二层广播域；
-- 每台客户端各自把 DHCPDISCOVER 广播到 NanoPi，NanoPi 直接发租约；
-- 客户端使用 option 3/6 下发的 NanoPi 地址，NanoPi 再把转发流量交给 CPE LAN 地址做 NAT；
-- CPE 的 DHCP 必须关闭，避免两个服务器抢答；
-- NanoPi 的 `ignore` 规则只用于保护 CPE 自己的精确 MAC，避免 CPE 接受旁路由租约而改变管理地址。
-
-实测中曾发现“规则名称指向的 CPE MAC”和 CPE 管理接口报告的当前/出厂 MAC 并不是同一个网络身份。应在 CPE 管理页、ARP 和实际 DHCP 日志之间交叉确认，只忽略确认过的完整 MAC，不要按规则名猜测，也不要忽略整个厂商 OUI。
-
-完整证据、桥模式取舍和单网口条件下的分阶段调试方法见 [cpe-lan-dhcp.md](cpe-lan-dhcp.md)。
+NanoPi 的精确 `ignore` 规则只用于保护已确认的 CPE 自身 MAC，避免它接受旁路由租约而改变管理地址。最终复查时，`/tmp/dhcp.leases` 有 4 条客户端动态租约，上游 `.1` 可达；租约文件由完成的 DHCP 交互产生，比单独一条 OFFER 日志更能证明地址分配成功。操作步骤和证据边界见 [LESSONS.md](../LESSONS.md)。
 
 ## 6. 全自动与稳定性的取舍
 
@@ -204,7 +194,7 @@ NanoPi OpenClash 配置为 IPv4-only。若主路由仍广播公网 IPv6：
 
 ```text
 wlp1s0 UP 2409:xxxx/64 ... default via fe80:: dev wlp1s0 proto ra
-resolvectl: DNS Servers: 192.168.9.250 fe80::
+resolvectl: DNS Servers: 192.168.8.250 fe80::
 curl https://www.youtube.com/ => TLS connect error unexpected eof
 curl -4 https://www.youtube.com/ => 200
 ```
@@ -226,14 +216,14 @@ ip -6 addr show
 
 ## 8. 主路由 LAN IP 自动变化
 
-实际主路由从 `192.168.8.1` 自行变为 `192.168.9.1`：
+历史记录中曾观察到主路由从 `192.168.8.1` 改为 `192.168.9.1`：
 
 - 相同 MAC、相同 WiFi SSID；
 - 新地址 HTTP 返回 200；
 - 原网段 ARP 失败；
 - 旧 DHCP 关闭导致设备既没有新租约，也访问不了旧网关。
 
-常见原因是 WAN 上游与 LAN 都使用 `192.168.8.0/24`，主路由启用网段冲突保护自动改 LAN。检查主路由 WAN 状态和系统日志可确认。不要强行改回发生冲突的旧网段；让 NanoPi 迁移到实际网段更稳妥。
+触发机制没有从主路由日志中确认。之后设备经历重置/重配，当前实测已回到 `192.168.8.0/24`。因此不要把某一次历史地址写成永久参数：先记录实际可达网关，再让 NanoPi 跟随。
 
 ## 9. 客户端租约刷新
 
@@ -263,7 +253,7 @@ ipconfig /all
 在 Linux 客户端：
 
 ```bash
-bash scripts/verify-bypass.sh 192.168.9.250
+bash scripts/verify-bypass.sh 192.168.8.250
 ```
 
 手工检查：

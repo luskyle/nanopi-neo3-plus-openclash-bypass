@@ -19,8 +19,8 @@ adb pair 手机IP:pair_port 六位配对码
 
 ```bash
 adb mdns services
-# 示例：adb-xxxx _adb-tls-connect._tcp 192.168.9.150:43495
-adb connect 192.168.9.150:43495
+# 示例：adb-xxxx _adb-tls-connect._tcp 192.168.8.150:43495
+adb connect 192.168.8.150:43495
 adb devices -l
 ```
 
